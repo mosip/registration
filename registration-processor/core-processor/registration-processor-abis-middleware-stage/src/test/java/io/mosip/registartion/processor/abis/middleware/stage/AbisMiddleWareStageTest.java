@@ -1,11 +1,13 @@
 package io.mosip.registartion.processor.abis.middleware.stage;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import org.apache.activemq.command.ActiveMQBytesMessage;
@@ -27,6 +29,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import io.mosip.registration.processor.abis.queue.dto.AbisQueueDetails;
 import io.mosip.registration.processor.core.abstractverticle.EventDTO;
+import io.mosip.registration.processor.core.code.AbisStatusCode;
 import io.mosip.registration.processor.core.abstractverticle.HealthCheckDTO;
 import io.mosip.registration.processor.core.abstractverticle.MessageBusAddress;
 import io.mosip.registration.processor.core.abstractverticle.MessageDTO;
@@ -185,6 +188,7 @@ public class AbisMiddleWareStageTest {
 		ReflectionTestUtils.setField(stage, "defaultWorkerPoolSize", 10);
 		ReflectionTestUtils.setField(stage, "messageExpiryTimeLimit", Long.valueOf(0));
 		ReflectionTestUtils.setField(stage, "clusterManagerUrl", "/dummyPath");
+		ReflectionTestUtils.setField(stage, "markSentBeforeQueuePublish", false);
 		InternalRegistrationStatusDto internalRegStatusDto = new InternalRegistrationStatusDto();
 		internalRegStatusDto.setRegistrationId("");
 		internalRegStatusDto.setLatestTransactionStatusCode("Demodedupe");
@@ -698,5 +702,193 @@ public class AbisMiddleWareStageTest {
 		PowerMockito.mockStatic(JsonUtil.class);
 		PowerMockito.when(JsonUtil.readValueWithUnknownProperties(response, AbisIdentifyResponseDto.class)).thenThrow(IOException.class);
 		stage.consumerListener(amq, "abis1_inboundAddress", queue, evenBus, messageTTL);
+	}
+
+	@Test
+	public void identifyRequestUsesExistingOrderWhenMarkSentBeforeQueueIsDisabled()
+			throws RegistrationProcessorCheckedException {
+		List<String> order = recordQueueAndStatusOrder(true);
+		AbisRequestDto identifyRequest = abisRequest(AbisStatusCode.IDENTIFY.toString(), "IN_PROGRESS", "Abis1",
+				"identify-1");
+
+		invokeProcessInsertIdentify(Collections.emptyList(), Collections.singletonList(identifyRequest),
+				Collections.emptyList(), new InternalRegistrationStatusDto(), Collections.emptyList());
+
+		assertEquals(List.of("send", "save:" + AbisStatusCode.SENT), order);
+	}
+
+	@Test
+	public void identifyRequestIsMarkedSentBeforeQueueWhenEnabled() throws RegistrationProcessorCheckedException {
+		ReflectionTestUtils.setField(stage, "markSentBeforeQueuePublish", true);
+		List<String> order = recordQueueAndStatusOrder(true);
+		AbisRequestDto identifyRequest = abisRequest(AbisStatusCode.IDENTIFY.toString(), "IN_PROGRESS", "Abis1",
+				"identify-1");
+
+		invokeProcessInsertIdentify(Collections.emptyList(), Collections.singletonList(identifyRequest),
+				Collections.emptyList(), new InternalRegistrationStatusDto(), Collections.emptyList());
+
+		assertEquals(List.of("save:" + AbisStatusCode.SENT, "send"), order);
+	}
+
+	@Test
+	public void inProgressInsertUsesExistingOrderWhenMarkSentBeforeQueueIsDisabled()
+			throws RegistrationProcessorCheckedException {
+		List<String> order = recordQueueAndStatusOrder(true);
+		AbisRequestDto insertRequest = abisRequest(AbisStatusCode.INSERT.toString(),
+				AbisStatusCode.IN_PROGRESS.toString(), "Abis1", "insert-1");
+
+		invokeProcessInsertIdentify(Collections.singletonList(insertRequest), Collections.emptyList(),
+				Collections.singletonList(insertRequest), new InternalRegistrationStatusDto(), Collections.emptyList());
+
+		assertEquals(List.of("send", "save:" + AbisStatusCode.SENT), order);
+	}
+
+	@Test
+	public void inProgressInsertIsMarkedSentBeforeQueueWhenEnabled() throws RegistrationProcessorCheckedException {
+		ReflectionTestUtils.setField(stage, "markSentBeforeQueuePublish", true);
+		List<String> order = recordQueueAndStatusOrder(true);
+		AbisRequestDto insertRequest = abisRequest(AbisStatusCode.INSERT.toString(),
+				AbisStatusCode.IN_PROGRESS.toString(), "Abis1", "insert-1");
+
+		invokeProcessInsertIdentify(Collections.singletonList(insertRequest), Collections.emptyList(),
+				Collections.singletonList(insertRequest), new InternalRegistrationStatusDto(), Collections.emptyList());
+
+		assertEquals(List.of("save:" + AbisStatusCode.SENT, "send"), order);
+	}
+
+	@Test
+	public void alreadyProcessedInsertIdentifyUsesExistingOrderWhenDisabled()
+			throws RegistrationProcessorCheckedException {
+		List<String> order = recordQueueAndStatusOrder(true);
+		AbisRequestDto insertRequest = abisRequest(AbisStatusCode.INSERT.toString(),
+				AbisStatusCode.ALREADY_PROCESSED.toString(), "Abis2", "insert-2");
+		AbisRequestDto identifyRequest = abisRequest(AbisStatusCode.IDENTIFY.toString(), "IN_PROGRESS", "Abis2",
+				"identify-2");
+
+		invokeProcessInsertIdentify(Collections.singletonList(insertRequest), Collections.singletonList(identifyRequest),
+				Collections.emptyList(), new InternalRegistrationStatusDto(), Collections.singletonList(insertRequest));
+
+		assertEquals(List.of("send", "save:" + AbisStatusCode.SENT), order);
+	}
+
+	@Test
+	public void alreadyProcessedInsertIdentifyIsMarkedSentBeforeQueueWhenEnabled()
+			throws RegistrationProcessorCheckedException {
+		ReflectionTestUtils.setField(stage, "markSentBeforeQueuePublish", true);
+		List<String> order = recordQueueAndStatusOrder(true);
+		AbisRequestDto insertRequest = abisRequest(AbisStatusCode.INSERT.toString(),
+				AbisStatusCode.ALREADY_PROCESSED.toString(), "Abis2", "insert-2");
+		AbisRequestDto identifyRequest = abisRequest(AbisStatusCode.IDENTIFY.toString(), "IN_PROGRESS", "Abis2",
+				"identify-2");
+
+		invokeProcessInsertIdentify(Collections.singletonList(insertRequest), Collections.singletonList(identifyRequest),
+				Collections.emptyList(), new InternalRegistrationStatusDto(), Collections.singletonList(insertRequest));
+
+		assertEquals(List.of("save:" + AbisStatusCode.SENT, "send"), order);
+	}
+
+	@Test
+	public void failedQueueSendIsMarkedFailedWhenMarkSentBeforeQueueIsDisabled()
+			throws RegistrationProcessorCheckedException {
+		List<String> order = recordQueueAndStatusOrder(false);
+		InternalRegistrationStatusDto internalRegDto = new InternalRegistrationStatusDto();
+		AbisRequestDto insertRequest = abisRequest(AbisStatusCode.INSERT.toString(),
+				AbisStatusCode.IN_PROGRESS.toString(), "Abis1", "insert-failed");
+
+		invokeProcessInsertIdentify(Collections.singletonList(insertRequest), Collections.emptyList(),
+				Collections.singletonList(insertRequest), internalRegDto, Collections.emptyList());
+
+		assertEquals(List.of("send", "save:" + AbisStatusCode.FAILED), order);
+		assertEquals("REPROCESS", internalRegDto.getLatestTransactionStatusCode());
+	}
+
+	@Test
+	public void enabledMarkSentBeforeQueueRollsBackWhenQueueSendFails() throws RegistrationProcessorCheckedException {
+		ReflectionTestUtils.setField(stage, "markSentBeforeQueuePublish", true);
+		List<String> order = recordQueueAndStatusOrder(false);
+		InternalRegistrationStatusDto internalRegDto = new InternalRegistrationStatusDto();
+		AbisRequestDto insertRequest = abisRequest(AbisStatusCode.INSERT.toString(),
+				AbisStatusCode.IN_PROGRESS.toString(), "Abis1", "insert-failed");
+
+		invokeProcessInsertIdentify(Collections.singletonList(insertRequest), Collections.emptyList(),
+				Collections.singletonList(insertRequest), internalRegDto, Collections.emptyList());
+
+		assertEquals(List.of("save:" + AbisStatusCode.SENT, "send", "save:" + AbisStatusCode.FAILED), order);
+		assertEquals("REPROCESS", internalRegDto.getLatestTransactionStatusCode());
+	}
+
+	@Test
+	public void identifyAfterInsertResponseUsesExistingOrderWhenDisabled()
+			throws RegistrationProcessorCheckedException {
+		List<String> order = recordQueueAndStatusOrder(true);
+		stubSentInsertRequest();
+
+		stage.processAbisResponse(successfulInsertResponse(), "abis1-inbound-Queue", Mockito.mock(MosipQueue.class),
+				Mockito.mock(MosipEventBus.class), messageTTL);
+
+		assertEquals(List.of("save:" + AbisStatusCode.PROCESSED, "send", "save:" + AbisStatusCode.SENT), order);
+	}
+
+	@Test
+	public void identifyAfterInsertResponseIsMarkedSentBeforeQueueWhenEnabled()
+			throws RegistrationProcessorCheckedException {
+		ReflectionTestUtils.setField(stage, "markSentBeforeQueuePublish", true);
+		List<String> order = recordQueueAndStatusOrder(true);
+		stubSentInsertRequest();
+
+		stage.processAbisResponse(successfulInsertResponse(), "abis1-inbound-Queue", Mockito.mock(MosipQueue.class),
+				Mockito.mock(MosipEventBus.class), messageTTL);
+
+		assertEquals(List.of("save:" + AbisStatusCode.PROCESSED, "save:" + AbisStatusCode.SENT, "send"), order);
+	}
+
+	private List<String> recordQueueAndStatusOrder(boolean sendSucceeds) throws RegistrationProcessorCheckedException {
+		stage.deployVerticle();
+		List<String> order = new ArrayList<>();
+		Mockito.doAnswer(invocation -> {
+			order.add("send");
+			return sendSucceeds;
+		}).when(mosipQueueManager).send(Mockito.any(), ArgumentMatchers.<byte[]>any(), Mockito.anyString(),
+				Mockito.anyInt());
+		Mockito.doAnswer(invocation -> {
+			AbisRequestEntity entity = invocation.getArgument(0);
+			order.add("save:" + entity.getStatusCode());
+			return entity;
+		}).when(abisRequestRepositary).save(Mockito.any(AbisRequestEntity.class));
+		return order;
+	}
+
+	private void invokeProcessInsertIdentify(List<AbisRequestDto> insertRequests, List<AbisRequestDto> identifyRequests,
+			List<AbisRequestDto> inProgressInsertRequests, InternalRegistrationStatusDto internalRegDto,
+			List<AbisRequestDto> alreadyProcessedInsertRequests) {
+		ReflectionTestUtils.invokeMethod(stage, "processInsertIdentify", insertRequests, identifyRequests,
+				inProgressInsertRequests, internalRegDto, alreadyProcessedInsertRequests);
+	}
+
+	private AbisRequestDto abisRequest(String requestType, String statusCode, String abisAppCode, String id) {
+		AbisRequestDto request = new AbisRequestDto();
+		request.setRequestType(requestType);
+		request.setStatusCode(statusCode);
+		request.setAbisAppCode(abisAppCode);
+		request.setId(id);
+		request.setReqText("mosip".getBytes());
+		request.setBioRefId("d1070375-0960-4e90-b12c-72ab6186444d");
+		request.setRefRegtrnId("ref-1");
+		return request;
+	}
+
+	private String successfulInsertResponse() {
+		return "{\"id\":\"mosip.abis.insert\",\"requestId\":\"5b64e806-8d5f-4ba1-b641-0b55cf40c0e1\","
+				+ "\"returnValue\":\"1\",\"failureReason\":null}";
+	}
+
+	private void stubSentInsertRequest() {
+		AbisRequestDto insertRequest = new AbisRequestDto();
+		insertRequest.setRequestType(AbisStatusCode.INSERT.toString());
+		insertRequest.setStatusCode(AbisStatusCode.SENT.toString());
+		insertRequest.setAbisAppCode("Abis1");
+		insertRequest.setId("5b64e806-8d5f-4ba1-b641-0b55cf40c0e1");
+		insertRequest.setReqText("mosip".getBytes());
+		Mockito.when(packetInfoManager.getAbisRequestByRequestId(Mockito.any())).thenReturn(insertRequest);
 	}
 }

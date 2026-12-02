@@ -144,6 +144,16 @@ public class AbisMiddleWareStage extends MosipVerticleAPIManager {
 	@Value("${activemq.message.format}")
 	private String messageFormat;
 
+	/**
+	 * mosip.regproc.abis.middleware.mark-sent-before-queue-publish.
+	 * When true, mark the ABIS request SENT before publishing it to the queue so a fast ABIS
+	 * response is not dropped, majorly in the case of mock-ABIS. If publishing fails, mark the request FAILED.
+	 * Default false publishes the request to the queue first and then updates the status.
+	 * Enable this for performance testing with mock-ABIS.
+	 */
+	@Value("${mosip.regproc.abis.middleware.mark-sent-before-queue-publish:false}")
+	private boolean markSentBeforeQueuePublish;
+
 	/** The mosip event bus. */
 	MosipEventBus mosipEventBus = null;
 
@@ -342,11 +352,8 @@ public class AbisMiddleWareStage extends MosipVerticleAPIManager {
 						.filter(dto -> dto.getName().equals(abisIdentifyRequest.getAbisAppCode()))
 						.collect(Collectors.toList());
 				validateNullCheck(abisQueue, ABIS_QUEUE_NOT_FOUND);
-				byte[] reqBytearray = abisIdentifyRequest.getReqText();
-
-				boolean isAddedToQueue = sendToQueue(abisQueue.get(0).getMosipQueue(), new String(reqBytearray),
-						abisQueue.get(0).getInboundQueueName(), abisQueue.get(0).getInboundMessageTTL());
-				updateAbisRequest(isAddedToQueue, abisIdentifyRequest, internalRegDto);
+				queueAbisRequest(abisQueue.get(0).getMosipQueue(), abisQueue.get(0).getInboundQueueName(),
+						abisQueue.get(0).getInboundMessageTTL(), abisIdentifyRequest, internalRegDto);
 
 			}
 
@@ -358,11 +365,8 @@ public class AbisMiddleWareStage extends MosipVerticleAPIManager {
 					.collect(Collectors.toList());
 			validateNullCheck(abisQueue, ABIS_QUEUE_NOT_FOUND);
 
-			byte[] reqBytearray = abisInprogressRequest.getReqText();
-
-			boolean isAddedToQueue = sendToQueue(abisQueue.get(0).getMosipQueue(), new String(reqBytearray),
-					abisQueue.get(0).getInboundQueueName(), abisQueue.get(0).getInboundMessageTTL());
-			updateAbisRequest(isAddedToQueue, abisInprogressRequest, internalRegDto);
+			queueAbisRequest(abisQueue.get(0).getMosipQueue(), abisQueue.get(0).getInboundQueueName(),
+					abisQueue.get(0).getInboundMessageTTL(), abisInprogressRequest, internalRegDto);
 
 		}
 		// send all identify requests for already processed insert requests
@@ -374,10 +378,8 @@ public class AbisMiddleWareStage extends MosipVerticleAPIManager {
 			List<AbisRequestDto> identifyRequest = abisIdentifyRequestList.stream()
 					.filter(dto -> dto.getAbisAppCode().equals(abisAlreadyProcessedInsertRequest.getAbisAppCode()))
 					.collect(Collectors.toList());
-			byte[] reqBytearray = identifyRequest.get(0).getReqText();
-			boolean isAddedToQueue = sendToQueue(abisQueue.get(0).getMosipQueue(), new String(reqBytearray),
-					abisQueue.get(0).getInboundQueueName(), abisQueue.get(0).getInboundMessageTTL());
-			updateAbisRequest(isAddedToQueue, identifyRequest.get(0), internalRegDto);
+			queueAbisRequest(abisQueue.get(0).getMosipQueue(), abisQueue.get(0).getInboundQueueName(),
+					abisQueue.get(0).getInboundMessageTTL(), identifyRequest.get(0), internalRegDto);
 
 		}
 	}
@@ -452,9 +454,8 @@ public class AbisMiddleWareStage extends MosipVerticleAPIManager {
 							.collect(Collectors.toList());
 					validateNullCheck(abisIdentifyRequest, "IDENTIFY_REQUESTS_NOT_FOUND");
 					AbisRequestDto abisIdentifyRequestDto = abisIdentifyRequest.get(0);
-					boolean isAddedToQueue = sendToQueue(queue, new String(abisIdentifyRequestDto.getReqText()),
-							abisInBoundAddress, inboundMessageTTL);
-					updateAbisRequest(isAddedToQueue, abisIdentifyRequestDto, internalRegStatusDto);
+					queueAbisRequest(queue, abisInBoundAddress, inboundMessageTTL, abisIdentifyRequestDto,
+							internalRegStatusDto);
 
 				} else {
 					internalRegStatusDto
@@ -603,6 +604,27 @@ public class AbisMiddleWareStage extends MosipVerticleAPIManager {
 			}
 		}
 
+	}
+
+	/**
+	 * Publishes an ABIS request to the queue and records its status.
+	 * With {@code markSentBeforeQueuePublish} false, the request is published and then marked SENT or FAILED.
+	 * With it true, SENT is saved before the queue publish, and FAILED is saved if the publish fails.
+	 */
+	private void queueAbisRequest(MosipQueue queue, String inboundQueueName, int inboundMessageTTL,
+			AbisRequestDto abisRequestDto, InternalRegistrationStatusDto internalRegDto)
+			throws RegistrationProcessorCheckedException {
+		String requestText = new String(abisRequestDto.getReqText());
+		if (markSentBeforeQueuePublish) {
+			updateAbisRequest(true, abisRequestDto, internalRegDto);
+			boolean isAddedToQueue = sendToQueue(queue, requestText, inboundQueueName, inboundMessageTTL);
+			if (!isAddedToQueue) {
+				updateAbisRequest(false, abisRequestDto, internalRegDto);
+			}
+			return;
+		}
+		boolean isAddedToQueue = sendToQueue(queue, requestText, inboundQueueName, inboundMessageTTL);
+		updateAbisRequest(isAddedToQueue, abisRequestDto, internalRegDto);
 	}
 
 	private boolean sendToQueue(MosipQueue queue, String abisReqTextString, String abisQueueAddress,
