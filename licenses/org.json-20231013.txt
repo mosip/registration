@@ -1,0 +1,4 @@
+org.json (stleary/JSON-java) 20231013
+Source: https://github.com/stleary/JSON-java/blob/20231013/LICENSE
+
+Public Domain.

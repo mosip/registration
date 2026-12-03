@@ -231,7 +231,7 @@ Package: JSON Libraries (org.json & JSON Simple)
  com.googlecode.json-simple:json-simple)
 Version: Not specified in SBOM
 License: 
- - org.json: Public Domain (20231013 per SBOM; Maven Central pom <licenses>)
+ - org.json: Public Domain (20231013 per SBOM; Maven Central pom <licenses> and upstream LICENSE), see licenses/org.json-20231013.txt (licenses/JSON.txt is the older JSON License and does not apply to this version)
  - json-simple: Apache License 2.0 (Inferred from project’s official repository)
 Homepage: 
  - org.json: https://github.com/stleary/JSON-java
@@ -427,7 +427,7 @@ Package: dom4j
 Version: 1.1 (from SBOM; transitive via velocity-tools 2.0)
 License: 
  - dom4j: dom4j License (BSD-style, Copyright 2001 MetaStuff, Ltd.; no SPDX identifier)
- - bundled org.dom4j.io.aelfred classes: Aelfred2 License (David Brownell; reciprocal) and original AElfred terms (Microstar Software Ltd.)
+ - bundled org.dom4j.io.aelfred classes: Aelfred2 License (David Brownell; reciprocal) and original AElfred terms (Microstar Software Ltd.); see licenses/Aelfred2.txt and licenses/AElfred-Microstar.txt (Microstar copyright and disclaimer, retained as that license requires)
 Homepage: https://dom4j.github.io
 ================================================================================
 

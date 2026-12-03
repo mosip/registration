@@ -1205,7 +1205,7 @@
         "versionInfo": "3.1",
         "downloadLocation": "NOASSERTION",
         "filesAnalyzed": false,
-        "licenseConcluded": "Apache-1.0",
+        "licenseConcluded": "Apache-2.0",
         "externalRefs": [
           {
             "referenceCategory": "PACKAGE-MANAGER",
@@ -4490,7 +4490,7 @@
         "versionInfo": "4.3.1",
         "downloadLocation": "NOASSERTION",
         "filesAnalyzed": false,
-        "licenseConcluded": "Apache-1.0",
+        "licenseConcluded": "Apache-2.0",
         "externalRefs": [
           {
             "referenceCategory": "PACKAGE-MANAGER",
