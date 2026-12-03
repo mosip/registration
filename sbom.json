@@ -2130,36 +2130,6 @@
         ]
       },
       {
-        "name": "io.mosip.registrationprocessor:registration-processor-registration-status-service",
-        "SPDXID": "SPDXRef-maven-io.mosip.registrationprocessorregistration-processor-registration-status-s-2aa7e5",
-        "versionInfo": "1.4.0-SNAPSHOT",
-        "downloadLocation": "NOASSERTION",
-        "filesAnalyzed": false,
-        "licenseConcluded": "MPL-2.0",
-        "externalRefs": [
-          {
-            "referenceCategory": "PACKAGE-MANAGER",
-            "referenceType": "purl",
-            "referenceLocator": "pkg:maven/io.mosip.registrationprocessor/registration-processor-registration-status-service@1.4.0-SNAPSHOT"
-          }
-        ]
-      },
-      {
-        "name": "io.mosip.registrationprocessor:registration-processor-registration-transaction-service",
-        "SPDXID": "SPDXRef-maven-io.mosip.registrationprocessorregistration-processor-registration-transact-aa2b46",
-        "versionInfo": "1.4.0-SNAPSHOT",
-        "downloadLocation": "NOASSERTION",
-        "filesAnalyzed": false,
-        "licenseConcluded": "MPL-2.0",
-        "externalRefs": [
-          {
-            "referenceCategory": "PACKAGE-MANAGER",
-            "referenceType": "purl",
-            "referenceLocator": "pkg:maven/io.mosip.registrationprocessor/registration-processor-registration-transaction-service@1.4.0-SNAPSHOT"
-          }
-        ]
-      },
-      {
         "name": "io.netty:netty",
         "SPDXID": "SPDXRef-maven-io.nettynetty-3.7.0.Final-94db7b",
         "versionInfo": "3.7.0.Final",
@@ -8159,16 +8129,6 @@
       {
         "spdxElementId": "SPDXRef-github-mosip-registration-release-1-4-x-180078",
         "relatedSpdxElement": "SPDXRef-maven-io.mosip.kernelkernel-websubclient-api-1.3.1-2672f6",
-        "relationshipType": "DEPENDS_ON"
-      },
-      {
-        "spdxElementId": "SPDXRef-github-mosip-registration-release-1-4-x-180078",
-        "relatedSpdxElement": "SPDXRef-maven-io.mosip.registrationprocessorregistration-processor-registration-status-s-2aa7e5",
-        "relationshipType": "DEPENDS_ON"
-      },
-      {
-        "spdxElementId": "SPDXRef-github-mosip-registration-release-1-4-x-180078",
-        "relatedSpdxElement": "SPDXRef-maven-io.mosip.registrationprocessorregistration-processor-registration-transact-aa2b46",
         "relationshipType": "DEPENDS_ON"
       },
       {
