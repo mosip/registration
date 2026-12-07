@@ -8,7 +8,7 @@ Package: MOSIP Kernel Libraries
  kernel-biometrics-api, kernel-websubclient-api, kernel-templatemanager-velocity,
  kernel-logger-logback, kernel-bom, kernel-idvalidator-rid, kernel-idvalidator-vid,
  kernel-biosdk-provider, kernel-keymanager-service, kernel-auth-adapter)
-Version: 1.3.0-SNAPSHOT family (from SBOM where specified)
+Version: 1.3.1; kernel-keymanager-service 1.4.1 (from SBOM)
 License: Mozilla Public License 2.0 (Inferred from project’s official repository)
 Homepage: https://mosip.io
 ================================================================================
@@ -46,7 +46,7 @@ Package: MOSIP Registration Processor & Commons Libraries
  registration-processor-introducer-validator-stage,
  registration-processor-packet-validator-stage,
  io.mosip.commons:khazana)
-Version: 1.3.0-SNAPSHOT family (from SBOM where specified)
+Version: 1.4.0-SNAPSHOT family; io.mosip.commons:khazana 1.4.0-SNAPSHOT (from SBOM)
 License: Mozilla Public License 2.0 (Inferred from project’s official repository)
 Homepage: https://mosip.io
 ================================================================================
@@ -231,7 +231,7 @@ Package: JSON Libraries (org.json & JSON Simple)
  com.googlecode.json-simple:json-simple)
 Version: Not specified in SBOM
 License: 
- - org.json: JSON License (Inferred from project’s official repository)
+ - org.json: Public Domain (20231013 per SBOM; Maven Central pom <licenses> and upstream LICENSE), see licenses/org.json-20231013.txt (licenses/JSON.txt is the older JSON License and does not apply to this version)
  - json-simple: Apache License 2.0 (Inferred from project’s official repository)
 Homepage: 
  - org.json: https://github.com/stleary/JSON-java
@@ -413,6 +413,24 @@ License: Apache License 2.0
 Homepage: https://maven.apache.org/plugins
 ================================================================================
 
+================================================================================
+Package: ANTLR 2
+(antlr:antlr)
+Version: 2.7.2 (from SBOM; transitive via velocity-tools 2.0 -> struts-core 1.3.8)
+License: ANTLR Software Rights Notice (public domain, SPDX: ANTLR-PD)
+Homepage: https://www.antlr2.org
+================================================================================
 
-Full license texts and additional details for each of the above packages are available in the license/ directory of this repository. Please refer to those files or the original source of each package for complete legal terms and conditions.
+================================================================================
+Package: dom4j
+(dom4j:dom4j)
+Version: 1.1 (from SBOM; transitive via velocity-tools 2.0)
+License: 
+ - dom4j: dom4j License (BSD-style, Copyright 2001 MetaStuff, Ltd.; no SPDX identifier)
+ - bundled org.dom4j.io.aelfred classes: Aelfred2 License (David Brownell; reciprocal) and original AElfred terms (Microstar Software Ltd.); see licenses/Aelfred2.txt and licenses/AElfred-Microstar.txt (Microstar copyright and disclaimer, retained as that license requires)
+Homepage: https://dom4j.github.io
+================================================================================
+
+
+Full license texts and additional details for each of the above packages are available in the licenses/ directory of this repository. Please refer to those files or the original source of each package for complete legal terms and conditions.
 Footer
