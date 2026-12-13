@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -190,37 +191,49 @@ public class KafkaMosipEventBus implements MosipEventBus {
 	private void poll(MessageBusAddress toAddress,
 			EventHandler<EventDTO, Handler<AsyncResult<MessageDTO>>> eventHandler) {
 		this.kafkaConsumer.poll(100, pollResult -> {
-			KafkaConsumerRecords<String, String> kafkaConsumerRecords = pollResult.result();
-			logger.debug("Records size is {}", kafkaConsumerRecords.size());
-
-			Set<org.apache.kafka.common.TopicPartition> topicPartitions = 
-				kafkaConsumerRecords.records().partitions();
-			topicPartitions.forEach(topicPartition -> {
-				KafkaConsumerRecords<String, String> consumerRecords = 
-					getPartitionKafkaConsumerRecords(topicPartition, kafkaConsumerRecords);
-				logger.debug("Partition: {} recordSize: {}", topicPartition.partition(), consumerRecords.size());
-
-				Future<Void> processingFuture = null;
-				if(this.commitType.equals("single"))
-					processingFuture = setupSingleCommitProcessing(consumerRecords, 
-						toAddress, eventHandler);
-				else if(this.commitType.equals("batch"))
-					processingFuture = setupBatchCommitProcessing(consumerRecords, 
-						toAddress, eventHandler);
-				else if(this.commitType.equals("auto"))
-					processingFuture = setupAutoCommitProcessing(consumerRecords, 
-						toAddress, eventHandler);
-
-				processingFuture.onSuccess(any -> {
-					logger.debug("{} messages processed for partition: {}", consumerRecords.size(),
-						topicPartition.partition());
-				}).onFailure(cause ->  {
-					logger.error("Error persisting and committing messages: ", cause);
+			try {
+				if (pollResult.succeeded())
+					processPolledRecords(pollResult.result(), toAddress, eventHandler);
+				else
+					logger.error("Kafka poll failed, polling again in {} ms", pollFrequency, pollResult.cause());
+			} catch (RuntimeException e) {
+				logger.error("Error processing polled records", e);
+			} finally {
+				vertx.setTimer(pollFrequency, result -> {
+					poll(toAddress, eventHandler);
 				});
-			});
+			}
+		});
+	}
 
-			vertx.setTimer(pollFrequency, result -> {
-				poll(toAddress, eventHandler);
+	private void processPolledRecords(KafkaConsumerRecords<String, String> kafkaConsumerRecords,
+			MessageBusAddress toAddress,
+			EventHandler<EventDTO, Handler<AsyncResult<MessageDTO>>> eventHandler) {
+		logger.debug("Records size is {}", kafkaConsumerRecords.size());
+
+		Set<org.apache.kafka.common.TopicPartition> topicPartitions = 
+			kafkaConsumerRecords.records().partitions();
+		topicPartitions.forEach(topicPartition -> {
+			KafkaConsumerRecords<String, String> consumerRecords = 
+				getPartitionKafkaConsumerRecords(topicPartition, kafkaConsumerRecords);
+			logger.debug("Partition: {} recordSize: {}", topicPartition.partition(), consumerRecords.size());
+
+			Future<Void> processingFuture = null;
+			if(this.commitType.equals("single"))
+				processingFuture = setupSingleCommitProcessing(consumerRecords, 
+					toAddress, eventHandler);
+			else if(this.commitType.equals("batch"))
+				processingFuture = setupBatchCommitProcessing(consumerRecords, 
+					toAddress, eventHandler);
+			else if(this.commitType.equals("auto"))
+				processingFuture = setupAutoCommitProcessing(consumerRecords, 
+					toAddress, eventHandler);
+
+			processingFuture.onSuccess(any -> {
+				logger.debug("{} messages processed for partition: {}", consumerRecords.size(),
+					topicPartition.partition());
+			}).onFailure(cause ->  {
+				logger.error("Error persisting and committing messages: ", cause);
 			});
 		});
 	}
@@ -232,6 +245,7 @@ public class KafkaMosipEventBus implements MosipEventBus {
 
 		TopicPartition vertxTopicPartition = new TopicPartition(
 				consumerRecords.recordAt(0).topic(), consumerRecords.recordAt(0).partition());
+		AtomicLong nextOffset = new AtomicLong(consumerRecords.recordAt(0).offset());
 		Promise<Void> pausePromise = Promise.promise();
 		pausePartition(vertxTopicPartition, pausePromise);
 
@@ -240,14 +254,15 @@ public class KafkaMosipEventBus implements MosipEventBus {
 				.mapToObj(consumerRecords::recordAt)
 				.reduce(Future.<Void>succeededFuture(),
 					(acc, record) -> acc.compose(it -> 
-						processRecord(toAddress, eventHandler, record, true)),
+						processRecord(toAddress, eventHandler, record, true)
+							.onSuccess(done -> nextOffset.set(record.offset() + 1))),
 					(a, b) -> a));
 
 		return newFuture.compose(composite -> {
 			Promise<Void> resumePromise = Promise.promise();
 			resumePartition(vertxTopicPartition, resumePromise);
 			return resumePromise.future();
-		});
+		}).recover(cause -> rewindAndResume(vertxTopicPartition, nextOffset.get(), cause));
 	}
 
 	Future<Void> setupBatchCommitProcessing(
@@ -255,6 +270,7 @@ public class KafkaMosipEventBus implements MosipEventBus {
 			MessageBusAddress toAddress, 
 			EventHandler<EventDTO, Handler<AsyncResult<MessageDTO>>> eventHandler) {
 
+		long firstOffset = consumerRecords.recordAt(0).offset();
 		long commitOffset = consumerRecords.recordAt(consumerRecords.size()-1).offset();
 		TopicPartition vertxTopicPartition = new TopicPartition(
 				consumerRecords.recordAt(0).topic(), consumerRecords.recordAt(0).partition());
@@ -273,7 +289,11 @@ public class KafkaMosipEventBus implements MosipEventBus {
 							}
 							return true;
 						})
-					.map(record -> processRecord(toAddress, eventHandler, record, false))
+					.map(record -> processRecord(toAddress, eventHandler, record, false)
+						.onFailure(cause -> {
+							if (record.key() != null)
+								caffeineCacheManager.removeFromCache(record.key());
+						}))
 					.collect(Collectors.toList());
 
 				return CompositeFuture.all(new ArrayList<>(futures));
@@ -291,7 +311,8 @@ public class KafkaMosipEventBus implements MosipEventBus {
 							vertxTopicPartition.getPartition() + " offset: " + commitOffset);
 				});
 				return commitPromise.future();
-			});
+			})
+			.recover(cause -> rewindAndResume(vertxTopicPartition, firstOffset, cause));
 		return future;
 	}
 
@@ -443,6 +464,22 @@ public class KafkaMosipEventBus implements MosipEventBus {
 			else
 				promise.fail("Partition resuming failed for " + topicPartition.getPartition());
 		});
+	}
+
+	private Future<Void> rewindAndResume(TopicPartition topicPartition, long offset, Throwable cause) {
+		Promise<Void> promise = Promise.promise();
+		kafkaConsumer.seek(topicPartition, offset, seekResult -> {
+			if (seekResult.failed())
+				logger.error("Seek to offset {} failed for partition {}", offset,
+					topicPartition.getPartition(), seekResult.cause());
+			kafkaConsumer.resume(topicPartition, resumeResult -> {
+				if (resumeResult.failed())
+					logger.error("Partition resuming failed for {}", topicPartition.getPartition(),
+						resumeResult.cause());
+				promise.fail(cause);
+			});
+		});
+		return promise.future();
 	}
 
 	@Override
