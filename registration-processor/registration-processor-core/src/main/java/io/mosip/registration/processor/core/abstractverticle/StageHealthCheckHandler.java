@@ -16,6 +16,8 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import jakarta.jms.Message;
 import jakarta.jms.MessageConsumer;
@@ -72,6 +74,7 @@ public class StageHealthCheckHandler implements HealthCheckHandler {
 
 	MosipQueue mosipQueue = null;
 	boolean isConsumerStarted = false;
+	private final Queue<Promise<Status>> waitingQueueChecks = new ConcurrentLinkedQueue<>();
 	private final AuthProvider authProvider;
 	private ObjectMapper objectMapper;
 	private String driver;
@@ -164,17 +167,21 @@ public class StageHealthCheckHandler implements HealthCheckHandler {
 				mosipQueue = mosipConnectionFactory.createConnection("ACTIVEMQ", queueUsername,
 						queuePassword, queueBrokerUrl, queueTrustedPackages);
 
+			waitingQueueChecks.add(promise);
+			promise.future().onComplete(done -> waitingQueueChecks.remove(promise));
 			mosipQueueManager.send(mosipQueue, msg.getBytes(), HealthConstant.QUEUE_ADDRESS);
-
 			if (!isConsumerStarted) {
 				QueueListener listener = new QueueListener() {
 					@Override
 					public void setListener(Message message) {
-						try {
-							consumerListener(message, promise, msg);
-						} catch (Exception e) {
-							LOGGER.error(LoggerFileConstant.SESSIONID.toString(),
-									LoggerFileConstant.REGISTRATIONID.toString(), "Unable to check activemq health", ExceptionUtils.getStackTrace(e));
+						Promise<Status> waiting;
+						while ((waiting = waitingQueueChecks.poll()) != null) {
+							try {
+								consumerListener(message, waiting, msg);
+							} catch (Exception e) {
+								LOGGER.error(LoggerFileConstant.SESSIONID.toString(),
+										LoggerFileConstant.REGISTRATIONID.toString(), "Unable to check activemq health", ExceptionUtils.getStackTrace(e));
+							}
 						}
 					}
 				};
@@ -185,17 +192,18 @@ public class StageHealthCheckHandler implements HealthCheckHandler {
 			isConsumerStarted = false;
 			mosipQueue = null;
 			final JsonObject result = resultBuilder.create().add(HealthConstant.ERROR, e.getMessage()).build();
-			promise.complete(Status.KO(result));
+			promise.tryComplete(Status.KO(result));
 		}
 	}
 	public void consumerListener(Message message, Promise<Status> promise, String msg) {
 		String res = new String(((ActiveMQBytesMessage) message).getContent().data);
 		if (res == null || !msg.equalsIgnoreCase(res)) {
 			final JsonObject result = resultBuilder.create().add(HealthConstant.ERROR, "Could not read response from queue").build();
-			promise.complete(Status.KO(result));
+			promise.tryComplete(Status.KO(result));
+			return;
 		}
 		final JsonObject result = resultBuilder.create().add(HealthConstant.RESPONSE, res).build();
-		promise.complete(Status.OK(result));
+		promise.tryComplete(Status.OK(result));
 	}
 
 	/**
