@@ -7,12 +7,15 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.activemq.command.ActiveMQBytesMessage;
@@ -20,6 +23,7 @@ import org.apache.activemq.util.ByteSequence;
 import org.junit.Before;
 import org.junit.Test;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import io.mosip.registration.processor.core.constant.HealthConstant;
 import io.mosip.registration.processor.core.queue.factory.MosipQueue;
@@ -85,6 +89,41 @@ public class StageHealthCheckHandlerQueueTest {
 		listener.get().setListener(reply("Ping"));
 
 		assertTrue(promise.future().result().isOk());
+	}
+
+	@Test
+	public void overlappingChecksAreAllAnswered() {
+		Promise<Status> first = Promise.promise();
+		Promise<Status> second = Promise.promise();
+		handler.queueHealthChecker(first, queueManager, connectionFactory);
+		handler.queueHealthChecker(second, queueManager, connectionFactory);
+		listener.get().setListener(reply("Ping"));
+
+		assertTrue("first check was never completed", first.future().isComplete());
+		assertTrue(first.future().result().isOk());
+		assertTrue("second check was never completed", second.future().isComplete());
+		assertTrue(second.future().result().isOk());
+	}
+
+	@Test
+	public void failedFirstSendRegistersNoListener() {
+		doThrow(new RuntimeException("broker unavailable")).when(queueManager)
+				.send(any(), any(byte[].class), anyString());
+		Promise<Status> promise = Promise.promise();
+		handler.queueHealthChecker(promise, queueManager, connectionFactory);
+
+		assertFalse(promise.future().result().isOk());
+		verify(queueManager, never()).consume(any(), anyString(), any(QueueListener.class));
+	}
+
+	@Test
+	public void timedOutCheckLeavesTheWaitingList() {
+		Promise<Status> promise = Promise.promise();
+		handler.queueHealthChecker(promise, queueManager, connectionFactory);
+		promise.tryFail("timed out");
+
+		Collection<?> waiting = (Collection<?>) ReflectionTestUtils.getField(handler, "waitingQueueChecks");
+		assertTrue(waiting.isEmpty());
 	}
 
 	private static ActiveMQBytesMessage reply(String text) {
