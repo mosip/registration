@@ -1,5 +1,6 @@
 package io.mosip.registration.processor.core.eventbus;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -155,6 +157,58 @@ public class KafkaMosipEventBusRecoveryTest {
 		verify(kafkaConsumer, never()).seek(any(TopicPartition.class), anyLong(), any());
 	}
 
+	@Test
+	public void batchCommitRemovesTheKeyOfAnUnreadableRecord() {
+		KafkaMosipEventBus bus = newBus("batch");
+		pollReturns(recordsWithUnreadable(3, 1));
+		List<String> handled = new ArrayList<>();
+
+		bus.consume(MessageBusAddress.PACKET_VALIDATOR_BUS_IN, recordingHandler(handled));
+
+		assertEquals(Arrays.asList(rid(0), rid(2)), handled);
+		verify(caffeineCacheManager).removeFromCache(rid(1));
+		verify(kafkaConsumer).seek(any(TopicPartition.class), eq(0L), any());
+		verify(kafkaConsumer).resume(any(TopicPartition.class), any());
+		verify(kafkaConsumer, never()).commit(anyMap(), any());
+	}
+
+	@Test
+	public void batchCommitWaitsForPendingRecordsBeforeRewinding() {
+		KafkaMosipEventBus bus = newBus("batch");
+		pollReturns(records(2));
+		List<Handler<AsyncResult<MessageDTO>>> replies = new ArrayList<>();
+		EventHandler<EventDTO, Handler<AsyncResult<MessageDTO>>> handler = (event, reply) -> replies.add(reply);
+
+		bus.consume(MessageBusAddress.PACKET_VALIDATOR_BUS_IN, handler);
+
+		replies.get(0).handle(Future.failedFuture(new RuntimeException("stage failed")));
+		verify(kafkaConsumer, never()).seek(any(TopicPartition.class), anyLong(), any());
+		verify(kafkaConsumer, never()).resume(any(TopicPartition.class), any());
+
+		replies.get(1).handle(Future.failedFuture(new RuntimeException("stage failed")));
+		verify(caffeineCacheManager).removeFromCache(rid(1));
+		verify(kafkaConsumer).seek(any(TopicPartition.class), eq(0L), any());
+		verify(kafkaConsumer).resume(any(TopicPartition.class), any());
+	}
+
+	@Test
+	public void autoCommitStillProcessesRecordsAfterAnUnreadableOne() {
+		KafkaMosipEventBus bus = newBus("auto");
+		pollReturns(recordsWithUnreadable(3, 1));
+		List<String> handled = new ArrayList<>();
+
+		bus.consume(MessageBusAddress.PACKET_VALIDATOR_BUS_IN, recordingHandler(handled));
+
+		assertEquals(Arrays.asList(rid(0), rid(2)), handled);
+	}
+
+	private static EventHandler<EventDTO, Handler<AsyncResult<MessageDTO>>> recordingHandler(List<String> handled) {
+		return (event, reply) -> {
+			handled.add(event.getBody().getString("rid"));
+			reply.handle(Future.succeededFuture(event.getBody().mapTo(MessageDTO.class)));
+		};
+	}
+
 	private KafkaMosipEventBus newBus(String commitType) {
 		return new KafkaMosipEventBus(vertx, "localhost:9091", "group_1", commitType, "100", "30000",
 				POLL_FREQUENCY, eventTracingHandler, caffeineCacheManager);
@@ -188,10 +242,14 @@ public class KafkaMosipEventBusRecoveryTest {
 	}
 
 	private static KafkaConsumerRecords<String, String> records(int count) {
+		return recordsWithUnreadable(count, -1);
+	}
+
+	private static KafkaConsumerRecords<String, String> recordsWithUnreadable(int count, int unreadableOffset) {
 		List<ConsumerRecord<String, String>> list = new ArrayList<>();
 		for (int i = 0; i < count; i++)
-			list.add(new ConsumerRecord<>(TOPIC, 0, i, rid(i),
-					"{\"rid\":\"" + rid(i) + "\", \"reg_type\": \"NEW\" }"));
+			list.add(new ConsumerRecord<>(TOPIC, 0, i, rid(i), i == unreadableOffset ? "not json"
+					: "{\"rid\":\"" + rid(i) + "\", \"reg_type\": \"NEW\" }"));
 		Map<org.apache.kafka.common.TopicPartition, List<ConsumerRecord<String, String>>> byPartition = new HashMap<>();
 		byPartition.put(new org.apache.kafka.common.TopicPartition(TOPIC, 0), list);
 		return new KafkaConsumerRecordsImpl<>(new ConsumerRecords<>(byPartition));

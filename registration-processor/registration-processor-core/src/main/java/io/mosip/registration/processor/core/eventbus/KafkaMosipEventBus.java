@@ -289,14 +289,14 @@ public class KafkaMosipEventBus implements MosipEventBus {
 							}
 							return true;
 						})
-					.map(record -> processRecord(toAddress, eventHandler, record, false)
+					.map(record -> attemptRecord(toAddress, eventHandler, record)
 						.onFailure(cause -> {
 							if (record.key() != null)
 								caffeineCacheManager.removeFromCache(record.key());
 						}))
 					.collect(Collectors.toList());
 
-				return CompositeFuture.all(new ArrayList<>(futures));
+				return CompositeFuture.join(new ArrayList<>(futures));
 			})
 			.compose(composite -> {
 				Promise<Void> commitPromise = Promise.promise();
@@ -324,7 +324,7 @@ public class KafkaMosipEventBus implements MosipEventBus {
 		Promise<Void> promise = Promise.promise();
 		List<Future<Void>> futures = IntStream.range(0, consumerRecords.size())
 			.mapToObj(consumerRecords::recordAt)
-			.map(record -> processRecord(toAddress, eventHandler, record, false))
+			.map(record -> attemptRecord(toAddress, eventHandler, record))
 			.collect(Collectors.toList());
 		
 		CompositeFuture.all(new ArrayList<>(futures))
@@ -336,6 +336,16 @@ public class KafkaMosipEventBus implements MosipEventBus {
 			});
 
 		return promise.future();
+	}
+
+	private Future<Void> attemptRecord(MessageBusAddress toAddress,
+			EventHandler<EventDTO, Handler<AsyncResult<MessageDTO>>> eventHandler,
+			KafkaConsumerRecord<String, String> record) {
+		try {
+			return processRecord(toAddress, eventHandler, record, false);
+		} catch (RuntimeException e) {
+			return Future.failedFuture(e);
+		}
 	}
 
 	Future<Void> processRecord(MessageBusAddress toAddress,
