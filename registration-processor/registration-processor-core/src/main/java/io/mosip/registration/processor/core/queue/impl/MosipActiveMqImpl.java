@@ -44,7 +44,7 @@ public class MosipActiveMqImpl implements MosipQueueManager<MosipQueue, byte[]> 
     private Session session;
     /** Dedicated session for send operations; prevents concurrent use with consume session (delivery thread acks vs worker thread sends). */
     private Session sessionForSend;
-    private Destination destination;
+    private final Object consumerRegistrationLock = new Object();
     private static final String LINE_SEPERATOR = "----------------";
     @Value("${registration.processor.queue.connection.retry.count:10}")
     private int retryCount;
@@ -54,7 +54,7 @@ public class MosipActiveMqImpl implements MosipQueueManager<MosipQueue, byte[]> 
      *
      * @param mosipActiveMq The Mosip ActiveMq instance
      */
-    private void setup(MosipActiveMq mosipActiveMq) {
+    private synchronized void setup(MosipActiveMq mosipActiveMq) {
         regProcLogger.debug(LINE_SEPERATOR, LINE_SEPERATOR, "In ActiveMq setUp ", LINE_SEPERATOR);
         try {
             ActiveMQConnection activemQConn = (ActiveMQConnection) connection;
@@ -209,18 +209,18 @@ public class MosipActiveMqImpl implements MosipQueueManager<MosipQueue, byte[]> 
 
             throw new InvalidConnectionException(PlatformErrorMessages.RPR_MQI_INVALID_CONNECTION.getMessage());
         }
-        if (destination == null) {
-            setup(mosipActiveMq);
-        }
-        MessageConsumer consumer;
+        setup(mosipActiveMq);
         try {
             if (session == null) {
                 regProcLogger.error("Session is null. System will retry to create session");
                 setup(mosipActiveMq);
             }
-            destination = session.createQueue(address);
-            consumer = session.createConsumer(destination);
-            consumer.setMessageListener(QueueListenerFactory.getListener(mosipQueue.getQueueName(), object));
+            synchronized (consumerRegistrationLock) {
+                Session consumerSession = session;
+                Destination destination = consumerSession.createQueue(address);
+                MessageConsumer consumer = consumerSession.createConsumer(destination);
+                consumer.setMessageListener(QueueListenerFactory.getListener(mosipQueue.getQueueName(), object));
+            }
         } catch (JMSException | NullPointerException e) {
             regProcLogger.error("*******CONSUME EXCEPTION *****", "*******CONSUME EXCEPTION *****",
                     "*******CONSUME EXCEPTION *****", ExceptionUtils.getFullStackTrace(e));
