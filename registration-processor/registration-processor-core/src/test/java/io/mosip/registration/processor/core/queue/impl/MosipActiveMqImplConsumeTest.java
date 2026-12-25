@@ -73,7 +73,7 @@ public class MosipActiveMqImplConsumeTest {
 	}
 
 	@Test
-	public void stagesStartingTogetherConsumeTheirOwnQueues() throws Exception {
+	public void should_consumeOwnQueues_when_stagesStartTogether() throws Exception {
 		MosipActiveMqImpl queueManager = new MosipActiveMqImpl();
 		List<String> expected = Arrays.asList(ABIS_QUEUE, ADJUDICATION_QUEUE);
 
@@ -88,7 +88,7 @@ public class MosipActiveMqImplConsumeTest {
 	}
 
 	@Test
-	public void stagesStartingTogetherShareOneConnection() throws Exception {
+	public void should_shareOneConnection_when_stagesStartTogether() throws Exception {
 		when(factory.createConnection()).thenAnswer(invocation -> {
 			Thread.sleep(100);
 			return connection;
@@ -100,7 +100,7 @@ public class MosipActiveMqImplConsumeTest {
 	}
 
 	@Test
-	public void listenerCanSendWhileAnotherStageRegisters() throws Exception {
+	public void should_allowListenerToSend_when_anotherStageRegisters() throws Exception {
 		MosipActiveMqImpl queueManager = new MosipActiveMqImpl();
 		List<Boolean> sent = new CopyOnWriteArrayList<>();
 		doAnswer(invocation -> {
