@@ -158,7 +158,7 @@ public class KafkaMosipEventBusRecoveryTest {
 	}
 
 	@Test
-	public void batchCommitRemovesTheKeyOfAnUnreadableRecord() {
+	public void should_removeFailedKey_when_batchRecordIsUnreadable() {
 		KafkaMosipEventBus bus = newBus("batch");
 		pollReturns(recordsWithUnreadable(3, 1));
 		List<String> handled = new ArrayList<>();
@@ -173,7 +173,7 @@ public class KafkaMosipEventBusRecoveryTest {
 	}
 
 	@Test
-	public void batchCommitWaitsForPendingRecordsBeforeRewinding() {
+	public void should_waitBeforeRewinding_when_batchRecordsArePending() {
 		KafkaMosipEventBus bus = newBus("batch");
 		pollReturns(records(2));
 		List<Handler<AsyncResult<MessageDTO>>> replies = new ArrayList<>();
@@ -192,7 +192,7 @@ public class KafkaMosipEventBusRecoveryTest {
 	}
 
 	@Test
-	public void autoCommitStillProcessesRecordsAfterAnUnreadableOne() {
+	public void should_processRemainingRecords_when_autoCommitRecordIsUnreadable() {
 		KafkaMosipEventBus bus = newBus("auto");
 		pollReturns(recordsWithUnreadable(3, 1));
 		List<String> handled = new ArrayList<>();
